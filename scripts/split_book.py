@@ -204,6 +204,15 @@ def main():
         return
 
     out.mkdir(parents=True, exist_ok=True)
+    # A previous run into this folder (it has a REPORT.md) may have left
+    # section PDFs under names no longer in sections.json: remove them so
+    # the folder only holds this split. Other folders are never cleaned.
+    if (out / "REPORT.md").exists():
+        keep = {nm.lower() for nm in names}
+        for f in sorted(out.glob("*.pdf")):
+            if re.match(r"^\d+_", f.name) and f.name.lower() not in keep:
+                f.unlink()
+                print(f"  removed stale file from a previous run: {f.name}")
     toc = doc.get_toc(simple=True)
     rows, total = [], 0
     for name, s in zip(names, sections):
@@ -236,8 +245,9 @@ def main():
     if args.sections.resolve() != (out / "sections.json").resolve():
         shutil.copy2(args.sections, out / "sections.json")
 
+    book_hash = expected_hash if expected_hash and not args.force else sha256_of(book)
     lines = [f"# {plan.get('book_title', book.stem)} — split report", "",
-             f"Source: `{book.name}` ({n} pages, SHA-256 `{sha256_of(book)[:16]}…`)", "",
+             f"Source: `{book.name}` ({n} pages, SHA-256 `{book_hash[:16]}…`)", "",
              "| File | PDF pages | Pages | First line of first page |", "|---|---|---|---|"]
     for name, s, cnt, fl in rows:
         fl = fl.replace("|", "/")
@@ -249,11 +259,11 @@ def main():
     (out / "REPORT.md").write_text("\n".join(lines), encoding="utf-8")
 
     if args.zip:
-        zpath = out.with_suffix(".zip")
+        zpath = out.with_name(out.name + ".zip")
         with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as z:
-            for f in sorted(out.iterdir()):
-                if f.is_file():
-                    z.write(f, f"{out.name}/{f.name}")
+            # Only this run's files, never leftovers that happen to be in the folder.
+            for fname in [*names, "REPORT.md", "sections.json", "split_book.py"]:
+                z.write(out / fname, f"{out.name}/{fname}")
         print(f"ZIP: {zpath}")
 
     print(f"OK: {len(rows)} files, {total} pages, verified. Report: {out / 'REPORT.md'}")

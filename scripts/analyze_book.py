@@ -102,6 +102,7 @@ KIND_RULES = [
                      r"obras citadas|literatur\w*|sources|fuentes)\b"),
     ("notes", r"^(notes|notas|endnotes|anmerkungen)$"),
 ]
+PART_RULE = dict(KIND_RULES)["part"]
 
 # Lines that look like the start of a chapter-level unit.
 CHAPTER_RE = re.compile(
@@ -147,7 +148,8 @@ def page_lines(page):
 
 def visual_lines(page):
     """Words grouped by visual row (handles right-aligned page numbers that
-    PyMuPDF puts in separate blocks). Returns (y, x0, text) rows."""
+    PyMuPDF puts in separate blocks). Returns (y, x0, text, last_gap) rows,
+    last_gap being the horizontal space before the row's last word."""
     words = page.get_text("words")
     rows = []
     for w in sorted(words, key=lambda w: ((w[1] + w[3]) / 2, w[0])):
@@ -159,7 +161,8 @@ def visual_lines(page):
     out = []
     for r in rows:
         ws = sorted(r["words"], key=lambda w: w[0])
-        out.append((r["yc"], ws[0][0], " ".join(w[4] for w in ws)))
+        gap = ws[-1][0] - ws[-2][2] if len(ws) > 1 else 0.0
+        out.append((r["yc"], ws[0][0], " ".join(w[4] for w in ws), gap))
     return out
 
 
@@ -308,14 +311,20 @@ TOC_LINE = re.compile(r"^(?P<title>.*?[^\s.·…_\-–—])[\s.·…_\-–—]*\
 
 def parse_toc_page(page):
     entries = []
-    for y, x0, text in visual_lines(page):
+    width = page.rect.width or 1
+    for y, x0, text, gap in visual_lines(page):
         m = TOC_LINE.match(text.strip())
         if not m:
             continue
         title = re.sub(r"[\s.·…_\-–—]+$", "", m.group("title")).strip()
         if len(norm(title)) < 2:
             continue
-        entries.append({"title": title, "printed": int(m.group("page")), "x0": round(x0)})
+        # A real TOC line has leaders ("Title ..... 45") or a page number set
+        # well apart from the title (right-aligned); body text rarely does.
+        leaders = bool(re.search(r"(\.\s?){3,}|[·…_]{2,}", text))
+        aligned = leaders or gap > width * 0.08
+        entries.append({"title": title, "printed": int(m.group("page")), "x0": round(x0),
+                        "aligned": aligned})
     return entries
 
 
@@ -336,8 +345,11 @@ def find_printed_toc(doc, facts):
             q += 1
         pages = run
         break
-    if not pages:  # no heading word: accept dense pages in the front zone
-        dense = [p for p in zone[:40] if len(parsed.get(p, [])) >= 8]
+    if not pages:  # no heading word: accept dense, TOC-shaped pages in the front zone
+        def toc_shaped(p):
+            es = [e for e in parsed.get(p, []) if e["aligned"] and 1 <= e["printed"] <= n]
+            return len(es) >= 8 and len(es) >= 0.6 * len(parsed[p])
+        dense = [p for p in zone[:40] if toc_shaped(p)]
         if dense:
             run = [dense[0]]
             while run[-1] + 1 in dense:
@@ -355,6 +367,7 @@ def find_printed_toc(doc, facts):
     for e in kept:
         e["level"] = xs.index(round(e["x0"] / 6)) + 1 if xs else 1
         e.pop("x0", None)
+        e.pop("aligned", None)
     return pages, kept
 
 
@@ -416,11 +429,12 @@ def choose_entries(entries, level_override):
         return [e for e in usable if e["level"] <= level_override]
     lv1 = [e for e in usable if e["level"] == 1]
     deeper = [e for e in usable if e["level"] >= 2]
-    # A single root bookmark (the book title) wrapping everything: go one level down.
-    if len(lv1) <= 2 and deeper:
+    parts = [e for e in lv1 if re.search(PART_RULE, norm(e["title"]))]
+    # A root bookmark (the book title, maybe plus a cover) wrapping everything:
+    # go one level down. Two "Part" entries are real structure, not a wrapper.
+    if len(lv1) <= 2 and deeper and len(parts) < 2:
         shifted = [dict(e, level=e["level"] - 1) for e in usable if e["level"] >= 2]
         return choose_entries(shifted, None)
-    parts = [e for e in lv1 if re.search(KIND_RULES[5][1], norm(e["title"]))]
     if len(parts) >= 2:
         chosen, in_part = [], False
         for e in usable:
