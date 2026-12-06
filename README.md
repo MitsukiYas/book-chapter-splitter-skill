@@ -7,7 +7,7 @@ and everything needed to reproduce the split.
 
 The skill follows the open [Agent Skills](https://agentskills.io) format
 (a folder with a `SKILL.md`), so the same folder works in Claude, Claude Code,
-Gemini CLI and Google Antigravity.
+the Gemini app and Google Antigravity.
 
 ## What you get
 
@@ -139,33 +139,29 @@ Code asks for permission the first time unless you allow it.
 Skills you upload to claude.ai are also synced into recent versions of Claude
 Code, so if you did the Claude app setup you may not need to copy anything.
 
-### Gemini CLI
+### Gemini app (gemini.google.com)
 
-The Gemini web and mobile app does not support skills; use
-[Gemini CLI](https://github.com/google-gemini/gemini-cli), which does.
+Uploading skills works on gemini.google.com in a browser and in the Gemini
+app on Mac; it is not available with work or school accounts.
 
-Install straight from GitHub:
+1. Make a ZIP with `SKILL.md` **at the root of the ZIP**, not inside a
+   subfolder (the opposite of the Claude app), and with no hidden files such
+   as `.git`, `.DS_Store` or `__pycache__`, which make the upload fail:
 
-```bash
-gemini skills install https://github.com/MitsukiYas/book-chapter-splitter-skill
-```
+   ```bash
+   cd book-chapter-splitter
+   zip -r ../book-chapter-splitter-gemini.zip SKILL.md references scripts -x '*/__pycache__/*' '*.pyc' '*.DS_Store'
+   ```
 
-or copy the folder by hand:
+   You can also upload the folder itself, as long as it has no hidden files.
+2. In Gemini, open the **Skills** page (under Settings, or Customize in the
+   sidebar, depending on the version), click **Create**, then **Upload**, and
+   choose the ZIP or folder. Upload one skill at a time.
+3. Upload a book and ask, for example, "Split this book into chapters".
 
-- **User (all projects):** `~/.gemini/skills/book-chapter-splitter/`
-  (also read from `~/.agents/skills/`)
-- **Workspace:** `<project>/.gemini/skills/book-chapter-splitter/`
-  (or `<project>/.agents/skills/`)
-
-```bash
-mkdir -p ~/.gemini/skills
-cp -r book-chapter-splitter ~/.gemini/skills/
-pip install pymupdf
-```
-
-In Gemini CLI, run `/skills reload` (or restart it), then `/skills list` to
-check the skill is there. Ask it to split a book; it needs the shell tool to
-run the scripts.
+The skill relies on running its Python scripts with PyMuPDF. If Gemini cannot
+run them, the skill falls back to its "Without code execution" instructions:
+it explains the steps and gives you the scripts to run on your computer.
 
 ### Google Antigravity
 
